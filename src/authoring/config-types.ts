@@ -225,7 +225,17 @@ export interface IInfoConfig extends IComponentIdentity {
 }
 
 export interface ITabsConfig extends IComponentIdentity {
-	tabs: Array<{ label: string; icon?: string }>;
+	tabs: Array<{
+		label: string;
+		/**
+		 * Stable URL identity for the tab. Required when the Tabs node opts
+		 * into URL state (`meta: { urlParam: "tab" }`): the backend resolves
+		 * `$trl_` labels before they reach the client, so the label changes
+		 * with the locale and must not become the URL slug.
+		 */
+		name?: string;
+		icon?: string;
+	}>;
 }
 
 /** MUI Typography — headings and text. */
