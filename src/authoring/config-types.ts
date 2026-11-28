@@ -397,6 +397,21 @@ export interface IButtonDialog {
 	 * the campaign form with its audience already chosen.
 	 */
 	extra?: Record<string, string | number | boolean>;
+	/**
+	 * What the dialog shows after a successful submit instead of closing
+	 * silently (ADMIN-15). Values come from the response's `data`; `path` is a
+	 * dotted path, and title/description/label may use `{path}` placeholders.
+	 * Copyable fields render a read-only input plus a Copy button.
+	 */
+	success?: {
+		title?: string;
+		description?: string;
+		fields?: Array<{
+			label?: string;
+			path: string;
+			copyable?: boolean;
+		}>;
+	};
 }
 
 export interface IButtonCondition {
