@@ -118,8 +118,16 @@ export class ScreensService extends MetadataBaseService<
   			result.data.map((s: any) => s.moduleId),
   		);
 
+  		// DEBT-23 — the visibility checks below are NOT gated on a non-empty
+  		// scope map. The host's auth guard populates the request context for
+  		// authenticated callers, so a present-but-empty map means "authenticated
+  		// with no grants" and the visibility permissions must deny (fail
+  		// closed). A caller with no request context at all is anonymous and
+  		// likewise holds no grants, so the same checks run and deny — exactly
+  		// what `render()` has always done. The old
+  		// `Object.keys(scopeMap).length > 0` gate let both cases read the whole
+  		// catalogue, including platform-only screens (DEBT-23 / SVK-32).
   		const scopeMap = this.resolveScopeMap();
-  		const hasScopeMap = Object.keys(scopeMap).length > 0;
 
   		const kept: any[] = [];
   		for (const s of result.data) {
@@ -138,37 +146,48 @@ export class ScreensService extends MetadataBaseService<
   				continue;
   			}
 
-  			// Permission-based visibility
-  			if (hasScopeMap) {
-  				const visPerms = s.visibleToPermissions as Array<{
-  					resource: string;
-  					action: string;
-  					scope?: "own" | "tenant" | "all";
-  				}> | null;
-  				if (visPerms?.length) {
-  					const allowed = visPerms.every((req) =>
-  						this.scopeSatisfies(scopeMap[req.resource] ?? [], req.scope),
-  					);
-  					if (!allowed) continue;
-  				}
+  			// Row ownership: a tenant-owned override is visible only to that
+  			// tenant; a system row (`tenantId = null`) to everyone. This is the
+  			// same rule `/navigation` applies to the rows it gets from here
+  			// (NavigationService.isVisibleRow) — without it the raw list leaks
+  			// another tenant's screen overrides.
+  			if (
+  				!isSuperAdmin &&
+  				s.tenantId != null &&
+  				s.tenantId !== tenantId
+  			) {
+  				continue;
+  			}
+
+  			// Permission-based visibility — evaluated for every caller (see the
+  			// DEBT-23 note above): an empty scope map denies gated screens.
+  			const visPerms = s.visibleToPermissions as Array<{
+  				resource: string;
+  				action: string;
+  				scope?: "own" | "tenant" | "all";
+  			}> | null;
+  			if (visPerms?.length) {
+  				const allowed = visPerms.every((req) =>
+  					this.scopeSatisfies(scopeMap[req.resource] ?? [], req.scope),
+  				);
+  				if (!allowed) continue;
   			}
 
   			// Tier + feature gating (features resolve per tenant; super admin
-  			// bypasses). Only when the request carries an auth context — the
-  			// unguarded list endpoint serves raw rows and the front filters by
-  			// the user's /users/me features + permissions.
-  			if (hasScopeMap && this.capability && !(await this.capability.canAccess(s))) {
+  			// bypasses). Also evaluated for every caller: a request without a
+  			// tenant has no enabled features, so feature-gated screens stay
+  			// hidden (fail closed).
+  			if (this.capability && !(await this.capability.canAccess(s))) {
   				continue;
   			}
 
   			// Inverse feature gate — screens carrying meta.hiddenWhenFeature are
   			// hidden when the feature is ENABLED (e.g. the default-menu screen
-  			// when multi-menu is on). Same context rule as above.
+  			// when multi-menu is on). Same caller rule as above.
   			const hiddenWhen = (s.meta as { hiddenWhenFeature?: string } | null)
   				?.hiddenWhenFeature;
   			if (
   				hiddenWhen &&
-  				hasScopeMap &&
   				this.capability &&
   				(await this.capability.isFeatureEnabled(hiddenWhen))
   			) {
